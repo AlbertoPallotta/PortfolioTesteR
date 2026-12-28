@@ -1809,9 +1809,26 @@ roll_fit_predict_seq <- function(features_list, labels,
 #' @return list: `scores`, `mask`, `weights`, `backtest`.
 #' @export
 #' @examples
-#' \donttest{
-#' # as above, but with steps/horizon and normalize
-#' }
+#' prices <- head(simulate_example_market(seed = 42)$weekly, 63)
+#' # The 12-week lookback and one-week lag leave early readings unavailable.
+#' momentum <- panel_lag(calc_momentum(prices, lookback = 12), 1)
+#' returns <- make_labels(prices, horizon = 1, type = "simple")
+#' # Use four readings to predict next week's return.
+#' model <- ml_make_seq_model("linear", steps = 4)
+#'
+#' # Fit on a rolling 52-week window for two four-week forecast blocks.
+#' result <- ml_backtest_seq(
+#'   features_list = list(momentum = momentum),
+#'   labels = returns, steps = 4, horizon = 1,
+#'   fit_fn = model$fit, predict_fn = model$predict,
+#'   schedule = list(is = 52, oos = 4, step = 4),
+#'   selection = list(top_k = 5), weighting = list(method = "equal"),
+#'   caps = list(max_per_symbol = 0.20), prices = prices
+#' )
+#'
+#' rebalance_calendar(result$weights)
+#' trades <- as.data.frame(result$backtest$transactions)
+#' head(trades[c("Date", "Symbol", "Shares")], 5)
 ml_backtest_seq <- function(features_list,
                             labels,
                             steps = 26L, horizon = 4L,

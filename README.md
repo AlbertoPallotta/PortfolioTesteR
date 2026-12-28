@@ -38,7 +38,7 @@ packageVersion("PortfolioTesteR")
 ```
 
 Install the Imports listed in DESCRIPTION beforehand. Optional ML engines stay
-optional. See [NEWS](NEWS.md) for changes from 0.1.4.
+optional. See [NEWS](https://github.com/AlbertoPallotta/PortfolioTesteR/blob/v0.2.1/NEWS.md) for changes from 0.1.4.
 
 ## Get prices and sectors
 
@@ -295,7 +295,7 @@ list_examples()
 run_example("05_monthly_cash_and_metrics.R")
 ```
 
-Use the function help pages for interface documentation; selected topics also include examples. Prices, signals, selections and weights use a `Date` column and instrument columns; check each function's help for its input and alignment rules. Start with [run_backtest](man/run_backtest.Rd), [calc_momentum](man/calc_momentum.Rd) and [filter_top_n](man/filter_top_n.Rd):
+Use the function help pages for interface documentation; selected topics also include examples. Prices, signals, selections and weights use a `Date` column and instrument columns; check each function's help for its input and alignment rules. Start with [run_backtest](https://github.com/AlbertoPallotta/PortfolioTesteR/blob/v0.2.1/man/run_backtest.Rd), [calc_momentum](https://github.com/AlbertoPallotta/PortfolioTesteR/blob/v0.2.1/man/calc_momentum.Rd) and [filter_top_n](https://github.com/AlbertoPallotta/PortfolioTesteR/blob/v0.2.1/man/filter_top_n.Rd):
 
 ```r
 ?run_backtest
@@ -392,7 +392,7 @@ excluded at selection. Negative scores still lead to long positions.
 **Upgrading from 0.2.0** can change your holdings. To keep the earlier
 positive-score rule, add `positive_only = TRUE` to `weight_by_rank()`
 or to the rank rule in `weight_by_regime()`. In this example, only C
-would receive weight. See [the migration guide](MIGRATION.md).
+would receive weight. See [the migration guide](https://github.com/AlbertoPallotta/PortfolioTesteR/blob/v0.2.1/MIGRATION.md).
 
 ## Moving an existing strategy to 0.2.0
 
