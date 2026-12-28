@@ -1,0 +1,146 @@
+---
+title: "Obtaining and managing market data"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Obtaining and managing market data}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r load}
+library(PortfolioTesteR)
+```
+
+PortfolioTesteR expects a wide table with `Date` first and one numeric
+column per stock. Use unique dates in increasing order and keep the same
+price convention across stocks. The first example shows how to obtain
+prices yourself. Everything that runs while building this guide is offline.
+
+## Request daily prices on your own computer
+
+Install `quantmod` for prices, `rvest` for sectors and `RSQLite` for local
+storage as needed. Run online requests only with permission for the access,
+storage and reuse you intend. Review [Yahoo's terms](https://legal.yahoo.com/xw/en/yahoo/terms/otos/index.html)
+before using the service. The package distributes simulated data only.
+
+```{r online, eval=FALSE}
+symbols <- c("AAPL", "MSFT", "NVDA")
+prices <- yahoo_adapter(
+  symbols = symbols,
+  start_date = "2020-01-01",
+  end_date = "2025-01-01",
+  frequency = "daily"
+)
+setdiff(symbols, names(prices))
+colSums(is.na(prices))
+```
+
+This requests Yahoo Finance Close prices through `quantmod`, excluding the
+end date. A symbol can be omitted on failure. Review any missing stocks and
+gaps before saving. For a history adjusted for dividends, supply a suitable
+series from an authorised source. See `?csv_adapter` and `?manual_adapter`.
+
+## Find a sector for every returned stock
+
+```{r sectors, eval=FALSE}
+sectors <- download_sp500_sectors(prices = prices)
+sectors[, c("Symbol", "Sector", "RetrievedOn")]
+```
+
+The lookup reads the **current** S&P 500 constituents table on Wikipedia.
+It matches the price columns in order. If a sector cannot be found, the
+error names the affected ticker and no partial CSV is saved. Many Yahoo
+symbols are outside this index. You can supply a verified table with
+`Symbol` and `Sector` columns for your universe instead. Sector information
+is optional for a strategy that does not use it.
+
+The retrieval date records when the table was read. Applying today's
+membership or classification to earlier years can introduce survivorship
+and look-ahead bias. For historical analysis use records available on each
+decision date. Keep any authorised sector snapshot separate from the price
+database.
+
+## Create once and reopen offline
+
+Choose a new file in a directory you control. The database helpers never
+request market data. Run the first line once with your daily price table.
+
+```{r local, eval=FALSE}
+create_market_database("market.sqlite", prices)
+daily_prices <- load_market_prices("market.sqlite")
+monthly_prices <- load_market_prices("market.sqlite", frequency = "monthly")
+```
+
+When you have more daily observations, append them. A repeated date and
+symbol keeps its original value. Use a new file for a revised history.
+
+```{r update, eval=FALSE}
+new_prices <- yahoo_adapter(symbols, "2025-01-01", "2025-04-01")
+update_market_database("market.sqlite", new_prices)
+prices <- load_market_prices("market.sqlite", start_date = "2025-01-01")
+```
+
+### Try it now with simulated stocks
+
+This exercise uses a temporary file if RSQLite is installed. It can run
+without an account, internet connection or existing database.
+
+```{r practice}
+if (requireNamespace("RSQLite", quietly = TRUE)) {
+  market <- simulate_example_market(seed = 42)
+  daily <- as.data.frame(market$daily)[1:60, 1:4]
+  db <- tempfile(fileext = ".sqlite")
+  create_market_database(db, daily[1:40, ])
+  update_market_database(db, daily[41:60, ])
+  saved <- load_market_prices(db, symbols = c("SIM01", "SIM03"))
+  print(tail(saved, 3))
+  print(load_market_prices(db, frequency = "monthly"))
+  unlink(db)
+}
+```
+
+## Optional SQL download and update
+
+For a combined download and query, `sql_adapter()` has its own date
+convention. Both SQL bounds are inclusive. This call requests the same
+calendar years as the first example. It can create a new database or extend
+the leading and trailing edges of an existing history. For gaps inside the
+history, supply an additional price table to `update_market_database()`.
+
+```{r sql_online, eval=FALSE}
+prices <- sql_adapter(
+  db_path = "my_prices.sqlite", symbols = symbols,
+  start_date = "2020-01-01", end_date = "2024-12-31",
+  auto_update = TRUE
+)
+```
+
+Always supply the desired dates for a bounded request. When omitted, the
+default start for a new symbol is 2014-01-01 and the end defaults to today.
+For a local query use `load_market_prices()` or set `auto_update = FALSE`.
+The SQL price table stores one value for each date and symbol. The
+automatic downloader fills Close only. The adjusted adapter needs a
+separately populated `price_adjusted` column.
+
+## Connect sectors to a strategy
+
+```{r map}
+market <- simulate_example_market(seed = 42)
+momentum <- calc_momentum(market$weekly, lookback = 12)
+ranked <- rank_within_sector(momentum, market$sectors)
+tail(as.data.frame(ranked)[1:5], 2)
+```
+
+For the machine learning functions use `Symbol` and `Group` columns. A
+group count limits the number of stocks. A group weight cap limits the
+portfolio fraction held in that group.
+
+```{r groups}
+sectors <- market$sectors
+groups <- data.frame(Symbol = sectors$Symbol, Group = sectors$Sector)
+leaders <- select_top_k_scores_by_group(momentum, k = 6, group_map = groups,
+                                        max_per_group = 2)
+weights <- cap_exposure(weight_equally(leaders), group_map = groups,
+                        max_per_group = 0.30)
+tail(as.data.frame(weights)[1:5], 2)
+```

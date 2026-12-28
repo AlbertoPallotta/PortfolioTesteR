@@ -1,0 +1,121 @@
+---
+title: "Portfolio construction and execution"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Portfolio construction and execution}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## Choose the same stocks for two portfolios
+
+Use the first six simulated stocks for 120 daily observations. Select
+the three stocks with the highest 20-day momentum. The first 20 dates
+have no momentum history, so the strategy starts in cash.
+
+```{r leaders}
+library(PortfolioTesteR)
+market <- simulate_example_market(seed = 42)
+prices <- as.data.frame(market$daily)[1:120, 1:7]
+momentum <- calc_momentum(prices, lookback = 20)
+leaders <- filter_top_n(momentum, n = 3)
+equal_weights <- weight_equally(leaders)
+tail(equal_weights, 2)
+```
+
+## Compare two allocation objectives
+
+Estimate covariance for the next daily return from 40 completed returns.
+The first estimate is available at close 41. The two optional optimisers
+require `quadprog`. Minimum variance seeks the lowest estimated portfolio
+variance. Maximum diversification maximises the ratio of weighted asset
+volatility to portfolio volatility.
+
+```{r allocation}
+covariance_forecasts <- forecast_covariance(prices, lookback_periods = 40)
+head(covariance_forecasts$dates, 3)
+
+if (requireNamespace("quadprog", quietly = TRUE)) {
+  minimum_variance <- weight_by_minimum_variance(
+    leaders, covariance = covariance_forecasts
+  )
+  diversified <- weight_by_maximum_diversification(
+    leaders, covariance = covariance_forecasts
+  )
+  print(list(minimum_variance = tail(minimum_variance, 1),
+             maximum_diversification = tail(diversified, 1)))
+}
+```
+
+For DCC or GO-GARCH specifications, `forecast_covariance()` accepts
+a model from `rmgarch`. The model refit schedule and forecast schedule
+are separate from trading. The two installed scripts below include complete
+model definitions and use simulated stocks. They require the optional
+model packages and can take longer to run.
+
+```{r optional_models, eval=FALSE}
+run_example("03_dcc_minimum_variance.R")
+run_example("04_gogarch_maximum_diversification.R")
+```
+
+## Reduce exposure when volatility is high
+
+Compare recent index volatility with its expanding median. The decision
+uses observations available through the current date. During high or
+unavailable volatility, invest 30% if there are eligible stocks. An empty
+selection leaves everything in cash.
+
+```{r defensive}
+benchmark <- as.data.frame(market$benchmark)[1:120, ]
+volatility <- calc_rolling_volatility(benchmark, lookback = 20)
+regime <- create_regime_buckets(volatility$SimIndex, breakpoints = 50,
+                                use_percentiles = TRUE)
+defensive <- apply_regime(leaders, regime == "low", partial_weight = 0.30)
+portfolio_weights <- weight_equally(defensive)
+invested <- rowSums(as.data.frame(portfolio_weights)[-1])
+tail(data.frame(Date = prices$Date, regime, invested, cash = 1 - invested))
+```
+
+These are targets. When combining two defensive strategies,
+`combine_weights()` preserves their blended exposure. Supply
+`fully_invest = TRUE` to scale each nonempty blend to full investment.
+
+## Value daily, trade monthly
+
+Decide on the first observation of each month. Fill at the next supplied
+close and hold the shares between trades. Limit each scheduled reallocation
+to 20% of pre-trade equity, including the first investment. A desired sale
+to cash can also take several trades. Commission and adverse slippage are
+charged on fills. Residual cash earns 4% a year in this exercise.
+
+```{r execution}
+portfolio <- run_backtest(
+  prices, portfolio_weights,
+  initial_capital = 100000,
+  rebalance = "monthly", trade_delay = 1,
+  max_turnover = 0.20, commission_bps = 5, slippage_bps = 2,
+  cash_rate = 0.04
+)
+portfolio$rebalance_turnover
+head(portfolio$transactions, 3)
+tail(portfolio$cash, 3)
+```
+
+`cap_turnover()` changes a sequence of targets before execution.
+The trading limit above uses actual holdings. The weights plot displays
+targets. Inspect `portfolio$positions` and `portfolio$cash` for the account.
+
+## Compare the results
+
+The risk-free rate used for the performance report is separate from the
+rate earned by cash. The benchmark includes all 20 simulated stocks.
+
+```{r report, fig.width=7, fig.height=7}
+report <- backtest_metrics(portfolio, benchmark = benchmark,
+                           risk_free_rate = 0.03)
+report[c("total_return", "sharpe_ratio", "max_drawdown", "tracking_error")]
+plot(portfolio, type = "performance")
+```
+
+See `list_examples()` for longer strategies. The simulated results
+illustrate the software and have no historical performance interpretation.

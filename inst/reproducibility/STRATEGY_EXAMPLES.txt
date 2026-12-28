@@ -1,0 +1,45 @@
+PortfolioTesteR strategy examples
+
+Start an R session with PortfolioTesteR installed. Both examples work with
+the simulated prices supplied with the package.
+
+Momentum and low volatility
+---------------------------
+Use the top five stocks by momentum and the five with the lowest volatility.
+A stock qualifies if it passes either rule. The example uses a 12-period
+momentum lookback on a four-week grid and a 60-observation daily volatility
+estimate. It combines positive momentum and inverse volatility in a 60/40
+blend. If only one component has a positive allocation, it receives the
+full weight. If neither does, the target portfolio is cash.
+
+  library(PortfolioTesteR)
+  strategy <- new.env()
+  sys.source(system.file("examples", "example_momentum_low_volatility.R",
+                         package = "PortfolioTesteR"), envir = strategy)
+  allocation <- strategy$momentum_low_volatility(execute = FALSE)
+  tail(allocation$weights, 2)
+
+Call strategy$momentum_low_volatility() to include the backtest. The example
+trades whole shares on the observation date without fees or cash interest.
+
+Weekly momentum
+---------------
+This file supplies a grid and a weight function for walk-forward evaluation.
+To inspect a single combination, use an eight-week lookback and five stocks.
+
+  library(PortfolioTesteR)
+  weekly <- new.env()
+  sys.source(system.file("reproducibility", "momentum_walk_forward.R",
+                         package = "PortfolioTesteR"), envir = weekly)
+  settings <- weekly$momentum_grid_settings()
+  settings$wf_grid
+  data(sample_prices_weekly)
+  weights <- weekly$momentum_weights(sample_prices_weekly,
+                                    list(lookback = 8L, n_top = 5L))
+  tail(weights, 2)
+
+The settings specify 52 training weeks, 26 test weeks and a 26-week step.
+Pass warmup_periods = 26 to run_walk_forward() for this grid so that each
+test window has the preceding prices needed for the longest lookback.
+See vignette("optimization-walkforward", package = "PortfolioTesteR") for
+a worked example using the default of no additional history.
