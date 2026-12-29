@@ -235,3 +235,32 @@ test_that("tiny reporting risk denominators are unavailable", {
   b$portfolio_values <- 100000*cumprod(1+c(0,1e-14,2e-14,1e-14,2e-14,1e-14))
   expect_true(is.na(backtest_metrics(b)$sharpe_ratio))
 })
+
+check_position_columns <- function(n, slots) {
+  old <- options(datatable.alloccol = slots)
+  on.exit(options(old), add = TRUE)
+  symbols <- sprintf("S%04d", rev(seq_len(n)))
+  dates <- as.Date("2024-01-01") + 0:1
+  prices <- data.frame(Date = dates, matrix(10L, 2, n))
+  names(prices)[-1] <- symbols
+
+  # Move the whole portfolio from the first stock to the last.
+  targets <- matrix(0, 2, n, dimnames = list(NULL, symbols))
+  targets[1, 1] <- targets[2, n] <- 1
+  weights <- data.frame(Date = dates, targets)
+  result <- run_backtest(prices, weights, initial_capital = 100)
+
+  expect_identical(names(result$positions), c("Date", symbols))
+  expect_identical(result$positions$Date, dates)
+  expect_identical(as.matrix(as.data.frame(result$positions)[-1]), 10 * targets)
+  expect_identical(result$cash, c(0, 0))
+  expect_identical(result$portfolio_values, c(100, 100))
+}
+
+test_that("positions grow beyond a small column reserve", {
+  check_position_columns(n = 5L, slots = 2L)
+})
+
+test_that("positions retain every holding and its order beyond 1024 assets", {
+  check_position_columns(n = 1050L, slots = 1024L)
+})

@@ -141,7 +141,7 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
   #   - Stop losses are checked on all dates in stop_monitoring_prices between rebalances
   #   - Entry price is set when position is established or increased
   # Validate inputs
-  validate_backtest_inputs(prices, weights, initial_capital)
+  panels <- validate_backtest_inputs(prices, weights, initial_capital, return_panels = TRUE)
   if (!is.null(max_turnover)) .pt_check_turnover(max_turnover)
   cash_curve <- .pt_cash_curve(cash_rate, prices$Date)
   if (is.list(metrics)) {
@@ -194,7 +194,7 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
   n_periods <- nrow(prices)
 
   # AUTO-DETECT WARMUP PERIOD (unchanged)
-  weight_sums <- rowSums(weights[, symbol_cols, with = FALSE], na.rm = TRUE)
+  weight_sums <- rowSums(panels$weights, na.rm = TRUE)
   first_trade_idx <- which(weight_sums > 0)[1]
 
   if (is.na(first_trade_idx)) {
@@ -214,6 +214,8 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
 
   # Initialize result storage
   positions <- data.table(Date = prices$Date)
+  # Create all share columns once, allowing data.table to grow for wide portfolios.
+  positions[, (symbol_cols) := 0.0]
   portfolio_values <- numeric(n_periods)
   cash <- numeric(n_periods)
   cash_interest <- numeric(n_periods)
@@ -247,10 +249,10 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
   # Main backtest loop
   for (i in 1:n_periods) {
     date <- prices$Date[i]
-    current_prices <- unlist(prices[i, symbol_cols, with = FALSE])
+    current_prices <- panels$prices[i, ]
     decision_row <- source_row[i]
     scheduled <- !is.na(decision_row)
-    target_weights <- if (scheduled) unlist(weights[decision_row, symbol_cols, with = FALSE]) else rep(0,length(symbol_cols))
+    target_weights <- if (scheduled) panels$weights[decision_row, ] else rep(0,length(symbol_cols))
     decision_date <- if (scheduled) prices$Date[decision_row] else as.Date(NA)
 
     # NEW: Apply stop loss if enabled
@@ -374,7 +376,7 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
     }
 
     # Record state
-    positions[i, (symbol_cols) := as.list(current_shares)]
+    data.table::set(positions, i = i, j = symbol_cols, value = as.list(current_shares))
     cash[i] <- current_cash
     portfolio_values[i] <- if (charged) sum(current_shares*current_prices)+current_cash else current_value
 
@@ -495,7 +497,7 @@ run_backtest <- function(prices, weights, initial_capital = 100000,
 # VALIDATION FUNCTIONS
 ###############################################################################
 
-validate_backtest_inputs <- function(prices, weights, initial_capital) {
+validate_backtest_inputs <- function(prices, weights, initial_capital, return_panels = FALSE) {
   if (!is.data.frame(prices) || !is.data.frame(weights)) stop("prices and weights must be data frames.")
   if (!all(c("Date") %in% names(prices)) || !"Date" %in% names(weights)) stop("Date column required.")
   if (!identical(dim(prices), dim(weights)) || !identical(names(prices), names(weights))) stop("prices and weights must have the same dimensions and column names.")
@@ -508,6 +510,8 @@ validate_backtest_inputs <- function(prices, weights, initial_capital) {
   P <- as.matrix(as.data.frame(prices)[syms]); W <- as.matrix(as.data.frame(weights)[syms])
   if (!is.numeric(P) || any(!is.finite(P) | P <= 0)) stop("Prices must be finite and positive; missing-price valuation is not supported.")
   if (!is.numeric(W) || any(!is.finite(W) | W < 0) || any(rowSums(W) > 1 + 1e-10)) stop("Weights must be finite, non-negative and sum to at most one.")
+  # Reuse the validated rows for execution. The public tables stay separate.
+  if (return_panels) return(list(prices = P, weights = W))
   TRUE
 }
 

@@ -30,6 +30,12 @@
   walk-forward testing and an offline setup for an optional VIX download.
 * Clarified how selection, ties and ranking determine target weights.
 
+## Performance
+
+* `run_backtest()` now reuses the prices and weights prepared during
+  validation and allocates the position columns once. Existing strategies
+  use the faster backtest without changes to their code.
+
 # PortfolioTesteR 0.2.0
 
 ## Licence change
